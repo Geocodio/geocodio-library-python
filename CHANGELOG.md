@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-01
+
+### Changed
+- Updated default API version to v2.2.
+
 ## [1.6.0] - 2026-10-12
 
 ### Added
@@ -104,7 +109,9 @@ When ready to release:
 5. Push tags: `git push --tags`
 6. GitHub Actions will automatically publish to PyPI
 
-[Unreleased]: https://github.com/Geocodio/geocodio-library-python/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Geocodio/geocodio-library-python/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.5.0...v1.6.0
 [1.3.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.2.0...v1.3.0
 [1.0.0]: https://github.com/Geocodio/geocodio-library-python/compare/v0.7.0...v1.0.0
 [0.7.0]: https://github.com/Geocodio/geocodio-library-python/compare/v0.6.0...v0.7.0

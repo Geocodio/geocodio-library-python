@@ -48,7 +48,7 @@ def test_geocode_single(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "1109 N Highland St, Arlington, VA"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -139,7 +139,7 @@ def test_geocode_batch(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=batch_response_callback,
-        url=httpx.URL("https://api.test/v2/geocode"),
+        url=httpx.URL("https://api.test/v2.2/geocode"),
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
 
@@ -172,7 +172,7 @@ def test_geocode_structured_address(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={
                 "street": "1109 N Highland St",
                 "city": "Arlington",
@@ -237,7 +237,7 @@ def test_geocode_with_fields(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "1109 Highland St, Arlington, VA", "fields": "timezone,cd"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -306,7 +306,7 @@ def test_geocode_with_limit(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "1109 Highland St, Arlington, VA", "limit": "2"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -388,7 +388,7 @@ def test_geocode_batch_with_nested_response(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=batch_response_callback,
-        url=httpx.URL("https://api.test/v2/geocode"),
+        url=httpx.URL("https://api.test/v2.2/geocode"),
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
 
@@ -499,7 +499,7 @@ def test_geocode_batch_with_fields(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=batch_response_callback,
-        url=httpx.URL("https://api.test/v2/geocode", params={"fields": "timezone,cd"}),
+        url=httpx.URL("https://api.test/v2.2/geocode", params={"fields": "timezone,cd"}),
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
 
@@ -589,7 +589,7 @@ def test_geocode_with_census_fields(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={
                 "street": "1640 Main St",
                 "city": "Sheldon",
@@ -715,7 +715,7 @@ def test_geocode_with_stateleg_fields(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "600 Santa Ray Ave, Oakland CA 94610", "fields": "stateleg"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -810,7 +810,7 @@ def test_geocode_with_uk_fields(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={
                 "q": "10 Downing St, London, United Kingdom",
                 "fields": "uk-westminster,uk-local",
@@ -894,7 +894,7 @@ def test_geocode_batch_with_unmatched_address(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=batch_response_callback,
-        url=httpx.URL("https://api.test/v2/geocode"),
+        url=httpx.URL("https://api.test/v2.2/geocode"),
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
 
@@ -955,7 +955,7 @@ def test_geocode_batch_exposes_stable_address_key(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=batch_response_callback,
-        url=httpx.URL("https://api.test/v2/geocode"),
+        url=httpx.URL("https://api.test/v2.2/geocode"),
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
 
@@ -995,7 +995,7 @@ def test_geocode_stable_address_key_absent_is_none(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "1109 N Highland St, Arlington, VA"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -1053,7 +1053,7 @@ def test_geocode_nested_census_public_accessor(client, httpx_mock):
     httpx_mock.add_callback(
         callback=response_callback,
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={
                 "q": "1109 N Highland St, Arlington, VA",
                 "fields": "census2023",
@@ -1124,7 +1124,7 @@ def test_geocode_exposes_match_type_address_lines_and_raw(client, httpx_mock):
             },
         ),
         url=httpx.URL(
-            "https://api.test/v2/geocode",
+            "https://api.test/v2.2/geocode",
             params={"q": "1109 N Highland St, Arlington, VA"},
         ),
         match_headers={"Authorization": "Bearer TEST_KEY"},
@@ -1198,7 +1198,7 @@ def test_geocode_batch_exposes_match_type_and_raw(client, httpx_mock):
 
     httpx_mock.add_callback(
         callback=lambda request: httpx.Response(200, json=payload),
-        url=httpx.URL("https://api.test/v2/geocode"),
+        url=httpx.URL("https://api.test/v2.2/geocode"),
         method="POST",
         match_headers={"Authorization": "Bearer TEST_KEY"},
     )
