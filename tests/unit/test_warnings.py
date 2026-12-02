@@ -249,9 +249,9 @@ def test_get_lists_warnings(client, httpx_mock):
             "data": [],
             "from": 0,
             "to": 0,
-            "path": "/v2/lists",
+            "path": "/v2.2/lists",
             "per_page": 15,
-            "first_page_url": "/v2/lists?page=1",
+            "first_page_url": "/v2.2/lists?page=1",
             "_warnings": [FIELDS_FORMAT_WARNING],
         }
     )
@@ -310,9 +310,9 @@ def test_distance_matrix_jobs_warnings(client, httpx_mock):
             "data": [],
             "from": 0,
             "to": 0,
-            "path": "/v2/distance-jobs",
+            "path": "/v2.2/distance-jobs",
             "per_page": 10,
-            "first_page_url": "/v2/distance-jobs?page=1",
+            "first_page_url": "/v2.2/distance-jobs?page=1",
             "_warnings": [FIELDS_FORMAT_WARNING],
         }
     )
