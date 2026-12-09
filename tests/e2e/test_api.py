@@ -756,3 +756,69 @@ def test_integration_rate_limit_headers(client):
     assert response.rate_limit.remaining is not None
     assert response.rate_limit.limit >= response.rate_limit.remaining
     assert client.rate_limit == response.rate_limit
+
+
+def test_integration_single_no_match_matches_batch(client):
+    """A single lookup with no match returns matched=False, like a batch does."""
+    query = "qwertyuiop asdfghjkl zxcvbnm"
+
+    single = client.geocode(query)
+    batch = client.geocode([query])
+
+    assert len(single.results) == 1
+    assert single.results[0].matched is False
+    assert single.results[0].query == query
+    assert batch.results[0].matched is False
+    assert single.results[0] == batch.results[0]
+
+
+def test_integration_single_reverse_no_match(client):
+    """Reverse geocoding a point with nothing nearby returns matched=False."""
+    response = client.reverse((0.0, -140.0))
+
+    assert [result.matched for result in response.results] == [False]
+
+
+def test_integration_keyed_batch(client):
+    """A dict of {key: address} is a keyed batch; results carry their key."""
+    addresses = {
+        "home": "1109 N Highland St, Arlington VA",
+        "structured": {
+            "street": "1109 N Highland St",
+            "city": "Arlington",
+            "state": "VA",
+        },
+        "nowhere": "qwertyuiop asdfghjkl zxcvbnm",
+    }
+
+    response = client.geocode(addresses)
+
+    by_key = {result.key: result for result in response.results}
+    assert list(by_key) == ["home", "structured", "nowhere"]
+    assert by_key["home"].matched is True
+    assert by_key["home"].address_components.city == "Arlington"
+    assert by_key["structured"].matched is True
+    assert by_key["structured"].query == addresses["structured"]
+    assert by_key["nowhere"].matched is False
+
+
+def test_integration_rebuild_and_pickle(client):
+    """A stored payload rebuilds to the same objects, which pickle cleanly."""
+    import copy
+    import json
+    import pickle
+
+    from geocodio.models import GeocodingResponse
+
+    query = "1109 N Highland St, Arlington VA"
+    response = client.geocode(query, fields=["cd", "timezone", "census2023"])
+
+    rebuilt = GeocodingResponse.from_api(
+        json.loads(json.dumps(response.to_dict())),
+        query=query,
+        rate_limit=response.rate_limit,
+    )
+
+    assert rebuilt == response
+    assert pickle.loads(pickle.dumps(response)) == response
+    assert copy.deepcopy(response) == response

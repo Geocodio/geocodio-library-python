@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
+from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar, Union
 
 import httpx
 
@@ -38,6 +38,11 @@ class ExtrasMixin:
         return self.extras.get(key, default)
 
     def __getattr__(self, item):
+        # pickle and copy probe for dunder hooks (``__setstate__``,
+        # ``__deepcopy__`` …) on an instance whose fields are not set yet.
+        # Looking those up in ``extras`` would re-enter this method forever.
+        if item == "extras" or (item.startswith("__") and item.endswith("__")):
+            raise AttributeError(item)
         try:
             return self.extras[item]
         except KeyError as exc:
@@ -368,6 +373,28 @@ class FFIECData(ApiModelMixin):
     extras: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
+def _parse_stateleg(data: Any) -> List[StateLegislativeDistrict]:
+    """Parse state legislative district data.
+
+    Handles both formats:
+    - Dict with house/senate keys: {house: [...], senate: [...]}
+    - Flat list of district dicts (legacy)
+    """
+    if isinstance(data, dict):
+        districts = []
+        for chamber, chamber_districts in data.items():
+            if isinstance(chamber_districts, list):
+                for district in chamber_districts:
+                    district_data = dict(district)
+                    if "chamber" not in district_data:
+                        district_data["chamber"] = chamber
+                    districts.append(StateLegislativeDistrict.from_api(district_data))
+        return districts
+    elif isinstance(data, list):
+        return [StateLegislativeDistrict.from_api(d) for d in data]
+    return []
+
+
 @dataclass(frozen=True)
 class GeocodioFields:
     """
@@ -464,6 +491,15 @@ class GeocodioFields:
         - fields.census2020 → CensusData for 2020
         - fields.census2031 → CensusData for 2031 (future-proof)
         """
+        # pickle and copy probe for dunder hooks (``__setstate__``,
+        # ``__deepcopy__`` …) on an instance whose fields are not set yet.
+        # Reading ``_census`` or ``extras`` here would re-enter this method
+        # forever.
+        if name in ("extras", "_census") or (
+            name.startswith("__") and name.endswith("__")
+        ):
+            raise AttributeError(name)
+
         # Handle censusXXXX attributes dynamically
         if name.startswith("census") and len(name) > 6 and name[6:].isdigit():
             return self._census.get(name)
@@ -474,6 +510,326 @@ class GeocodioFields:
 
         raise AttributeError(
             f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+
+    @classmethod
+    def from_api(
+        cls, fields_data: Optional[Dict[str, Any]]
+    ) -> Optional["GeocodioFields"]:
+        """
+        Parse fields data from API response.
+
+        Supports both nested and flat field structures for backward compatibility:
+        - Nested: census: {2010: {...}, 2020: {...}}, acs: {demographics: {...}}
+        - Flat: census2010: {...}, acs-demographics: {...}
+        """
+        if not fields_data:
+            return None
+
+        timezone = (
+            Timezone.from_api(fields_data["timezone"])
+            if "timezone" in fields_data
+            else None
+        )
+        congressional_districts = None
+        if "cd" in fields_data:
+            congressional_districts = [
+                CongressionalDistrict.from_api(cd) for cd in fields_data["cd"]
+            ]
+        elif "congressional_districts" in fields_data:
+            congressional_districts = [
+                CongressionalDistrict.from_api(cd)
+                for cd in fields_data["congressional_districts"]
+            ]
+
+        state_legislative_districts = None
+        if "stateleg" in fields_data:
+            state_legislative_districts = _parse_stateleg(fields_data["stateleg"])
+        elif "state_legislative_districts" in fields_data:
+            state_legislative_districts = _parse_stateleg(
+                fields_data["state_legislative_districts"]
+            )
+
+        state_legislative_districts_next = None
+        if "stateleg-next" in fields_data:
+            state_legislative_districts_next = _parse_stateleg(
+                fields_data["stateleg-next"]
+            )
+        elif "state_legislative_districts_next" in fields_data:
+            state_legislative_districts_next = _parse_stateleg(
+                fields_data["state_legislative_districts_next"]
+            )
+
+        # School districts - support both nested dict and flat list formats
+        school_districts = None
+
+        # Check for nested dict format: school_districts: {elementary: {...}, secondary: {...}}
+        if "school_districts" in fields_data:
+            school_data = fields_data["school_districts"]
+            if isinstance(school_data, dict):
+                # Nested dict format - iterate over dict values
+                school_districts = [
+                    SchoolDistrict.from_api(district)
+                    for district in school_data.values()
+                ]
+            elif isinstance(school_data, list):
+                # List format (backward compatibility)
+                school_districts = [
+                    SchoolDistrict.from_api(district) for district in school_data
+                ]
+
+        # Also check for flat list format: school: [...]
+        elif "school" in fields_data:
+            school_data = fields_data["school"]
+            if isinstance(school_data, dict):
+                # Dict format
+                school_districts = [
+                    SchoolDistrict.from_api(district)
+                    for district in school_data.values()
+                ]
+            elif isinstance(school_data, list):
+                # List format
+                school_districts = [
+                    SchoolDistrict.from_api(district) for district in school_data
+                ]
+
+        # Census fields - support both nested and flat structures
+        # Store in dict for dynamic access (fields.census2020, fields.census2031, etc.)
+        census_data_dict = {}
+
+        def parse_census_data(data: dict) -> dict:
+            """
+            Parse census data and map new field names to old field names for backward compatibility.
+
+            API used to send: block, blockgroup, tract
+            API now sends: block_code, block_group, tract_code
+
+            We populate both so existing code using old names continues to work.
+            """
+            parsed = dict(data)  # Copy original data
+
+            # Map new field names to old field names if old names not present
+            if "block_code" in data and "block" not in data:
+                parsed["block"] = data["block_code"]
+            if "block_group" in data and "blockgroup" not in data:
+                parsed["blockgroup"] = data["block_group"]
+            if "tract_code" in data and "tract" not in data:
+                parsed["tract"] = data["tract_code"]
+
+            return parsed
+
+        # Check for nested census structure: census: {2010: {...}, 2020: {...}}
+        if "census" in fields_data and isinstance(fields_data["census"], dict):
+            for year, census_data in fields_data["census"].items():
+                field_name = f"census{year}"
+                # Map new field names to old for backward compatibility
+                parsed_data = parse_census_data(census_data)
+                census_data_dict[field_name] = CensusData.from_api(parsed_data)
+
+        # Also check for flat structure: census2010: {...}, census2020: {...}
+        # This ensures backward compatibility if API sends both formats
+        for key in fields_data:
+            is_census_year = key.startswith("census") and key[6:].isdigit()
+            if is_census_year and key not in census_data_dict:
+                # Map new field names to old for backward compatibility
+                parsed_data = parse_census_data(fields_data[key])
+                census_data_dict[key] = CensusData.from_api(parsed_data)
+
+        # Parse flat ACS structure for backward compatibility
+        # These will be merged with nested structure later if both exist
+        demographics = (
+            Demographics.from_api(fields_data["acs-demographics"])
+            if "acs-demographics" in fields_data
+            else None
+        )
+
+        economics = (
+            Economics.from_api(fields_data["acs-economics"])
+            if "acs-economics" in fields_data
+            else None
+        )
+
+        families = (
+            Families.from_api(fields_data["acs-families"])
+            if "acs-families" in fields_data
+            else None
+        )
+
+        housing = (
+            Housing.from_api(fields_data["acs-housing"])
+            if "acs-housing" in fields_data
+            else None
+        )
+
+        social = (
+            Social.from_api(fields_data["acs-social"])
+            if "acs-social" in fields_data
+            else None
+        )
+
+        # ACS fields - support both nested and flat structures
+        acs_fields = {}
+        acs = None
+
+        # Check for ACS field
+        if "acs" in fields_data and isinstance(fields_data["acs"], dict):
+            acs_data = fields_data["acs"]
+
+            # Check if this is nested ACS structure (contains metric keys)
+            # or simple ACS structure (contains population, households, etc.)
+            acs_metric_keys = {
+                "demographics",
+                "economics",
+                "families",
+                "housing",
+                "social",
+            }
+
+            if any(key in acs_data for key in acs_metric_keys):
+                # Nested structure: acs: {demographics: {...}, economics: {...}}
+                acs_metric_map = {
+                    "demographics": Demographics,
+                    "economics": Economics,
+                    "families": Families,
+                    "housing": Housing,
+                    "social": Social,
+                }
+
+                for metric, model_class in acs_metric_map.items():
+                    if metric in acs_data:
+                        acs_fields[metric] = model_class.from_api(acs_data[metric])
+            else:
+                # Simple structure: acs: {population: ..., households: ..., median_income: ...}
+                acs = ACSSurveyData.from_api(acs_data)
+
+        # Also preserve flat structure parsing for backward compatibility
+        if demographics and "demographics" not in acs_fields:
+            acs_fields["demographics"] = demographics
+        if economics and "economics" not in acs_fields:
+            acs_fields["economics"] = economics
+        if families and "families" not in acs_fields:
+            acs_fields["families"] = families
+        if housing and "housing" not in acs_fields:
+            acs_fields["housing"] = housing
+        if social and "social" not in acs_fields:
+            acs_fields["social"] = social
+
+        # ZIP4 and FFIEC data
+        zip4 = ZIP4Data.from_api(fields_data["zip4"]) if "zip4" in fields_data else None
+
+        ffiec = (
+            FFIECData.from_api(fields_data["ffiec"]) if "ffiec" in fields_data else None
+        )
+
+        # Canadian fields
+        riding = (
+            FederalRiding.from_api(fields_data["riding"])
+            if "riding" in fields_data
+            else None
+        )
+
+        provriding = (
+            ProvincialRiding.from_api(fields_data["provriding"])
+            if "provriding" in fields_data
+            else None
+        )
+
+        provriding_next = (
+            ProvincialRiding.from_api(fields_data["provriding-next"])
+            if "provriding-next" in fields_data
+            else None
+        )
+
+        statcan = (
+            StatisticsCanadaData.from_api(fields_data["statcan"])
+            if "statcan" in fields_data
+            else None
+        )
+
+        # United Kingdom fields (each append returns a list of districts). The
+        # ``-next`` request variants fold into these same response keys.
+        uk_westminster = (
+            [
+                UKLegislativeDistrict.from_api(district)
+                for district in fields_data["uk_westminster"]
+            ]
+            if "uk_westminster" in fields_data
+            else None
+        )
+
+        uk_devolved = (
+            [
+                UKLegislativeDistrict.from_api(district)
+                for district in fields_data["uk_devolved"]
+            ]
+            if "uk_devolved" in fields_data
+            else None
+        )
+
+        uk_local = (
+            [
+                UKLegislativeDistrict.from_api(district)
+                for district in fields_data["uk_local"]
+            ]
+            if "uk_local" in fields_data
+            else None
+        )
+
+        # Collect all known field keys that were parsed
+        parsed_keys = {
+            "timezone",
+            "cd",
+            "congressional_districts",
+            "stateleg",
+            "stateleg-next",
+            "state_legislative_districts",
+            "state_legislative_districts_next",
+            "school",
+            "school_districts",  # Both school formats
+            "census",  # Nested census structure
+            "acs",  # Nested ACS structure
+            "acs-demographics",
+            "acs-economics",
+            "acs-families",
+            "acs-housing",
+            "acs-social",
+            "zip4",
+            "ffiec",
+            "riding",
+            "provriding",
+            "provriding-next",
+            "statcan",
+            "uk_westminster",
+            "uk_devolved",
+            "uk_local",
+        }
+        # Add flat census keys that were parsed (census2000, census2020, etc.)
+        # All census years are now stored in _census dict for dynamic access
+        parsed_keys.update(census_data_dict.keys())
+
+        # Extras - capture any fields not explicitly handled
+        # This is now mainly for truly unknown API fields (not census years)
+        extras = {k: v for k, v in fields_data.items() if k not in parsed_keys}
+
+        return cls(
+            timezone=timezone,
+            congressional_districts=congressional_districts,
+            state_legislative_districts=state_legislative_districts,
+            state_legislative_districts_next=state_legislative_districts_next,
+            school_districts=school_districts,
+            acs=acs,
+            zip4=zip4,
+            ffiec=ffiec,
+            riding=riding,
+            provriding=provriding,
+            provriding_next=provriding_next,
+            statcan=statcan,
+            uk_westminster=uk_westminster,
+            uk_devolved=uk_devolved,
+            uk_local=uk_local,
+            extras=extras,
+            _census=census_data_dict,  # All census years stored here
+            **acs_fields,  # Dynamically include all ACS metric fields
         )
 
 
@@ -812,7 +1168,9 @@ class GeocodingResult:
     accuracy_type: str
     source: str
     fields: Optional[GeocodioFields] = None
-    query: str = ""
+    # The query as submitted. A string, or a dict for a structured address in
+    # a batch request.
+    query: Union[str, Dict[str, str]] = ""
     stable_address_key: Optional[str] = None
     match_type: Optional[str] = None
     address_lines: Optional[List[str]] = None
@@ -820,11 +1178,80 @@ class GeocodingResult:
     # This result's ``_warnings`` (e.g. a skipped ffiec append). For batch
     # requests, also the warnings attached to this query's response.
     warnings: List[str] = field(default_factory=list)
+    # The caller's key for this query, for a keyed batch request
+    # (``client.geocode({"id-1": "…"})``). None otherwise.
+    key: Optional[str] = None
 
     @property
     def matched(self) -> bool:
         """True when the API returned coordinates for this query."""
         return self.location is not None
+
+    @classmethod
+    def from_api(
+        cls,
+        data: Optional[Dict[str, Any]],
+        query: Union[str, Dict[str, str]] = "",
+        key: Optional[str] = None,
+        warnings: Optional[List[str]] = None,
+    ) -> "GeocodingResult":
+        """
+        Build a result from one entry of the API's ``results`` list.
+
+        This is the inverse of :attr:`raw` / :meth:`to_dict`, so a result
+        stored as JSON can be turned back into a typed object::
+
+            stored = result.to_dict()
+            result = GeocodingResult.from_api(stored)
+
+        An empty or missing ``data`` yields an unmatched result
+        (``matched`` is False), which is what a no-match looks like.
+
+        Args:
+            data: The JSON object for a single result.
+            query: The query this result answers, when known.
+            key: The caller's key for a keyed batch request, when known.
+            warnings: Warnings to attach ahead of the result's own
+                ``_warnings``.
+        """
+        warnings = list(warnings or [])
+        location = data.get("location") if data else None
+
+        if not data or not location:
+            data = data or {}
+            return cls(
+                address_components=AddressComponents.from_api(
+                    data.get("address_components") or {}
+                ),
+                formatted_address=data.get("formatted_address", ""),
+                location=None,
+                accuracy=data.get("accuracy", 0.0),
+                accuracy_type=data.get("accuracy_type", ""),
+                source=data.get("source", ""),
+                query=query,
+                raw=data,
+                warnings=warnings + parse_warnings(data),
+                key=key,
+            )
+
+        return cls(
+            address_components=AddressComponents.from_api(
+                data.get("address_components") or {}
+            ),
+            formatted_address=data.get("formatted_address", ""),
+            location=Location(lat=location["lat"], lng=location["lng"]),
+            accuracy=data.get("accuracy", 0.0),
+            accuracy_type=data.get("accuracy_type", ""),
+            source=data.get("source", ""),
+            fields=GeocodioFields.from_api(data.get("fields")),
+            query=query,
+            stable_address_key=data.get("stable_address_key"),
+            match_type=data.get("match_type"),
+            address_lines=data.get("address_lines"),
+            raw=data,
+            warnings=warnings + parse_warnings(data),
+            key=key,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """
@@ -856,6 +1283,89 @@ class GeocodingResponse:
     raw: Dict[str, Any] = field(default_factory=dict, repr=False)
     rate_limit: Optional[RateLimit] = None
     warnings: List[str] = field(default_factory=list)
+
+    @classmethod
+    def from_api(
+        cls,
+        data: Dict[str, Any],
+        query: Union[str, Dict[str, str]] = "",
+        rate_limit: Optional[RateLimit] = None,
+    ) -> "GeocodingResponse":
+        """
+        Build a response from a JSON payload returned by the API.
+
+        This is the inverse of :attr:`raw` / :meth:`to_dict`, so a cached
+        payload can be turned back into typed results without another
+        lookup::
+
+            stored = client.geocode("1109 N Highland St, Arlington VA").to_dict()
+            response = GeocodingResponse.from_api(stored)
+
+        Single, batch and keyed-batch payloads from ``geocode()`` and
+        ``reverse()`` are all accepted.
+
+        A single-lookup payload with no results – an empty ``results`` list,
+        or the API's "no matches found" error body – yields one unmatched
+        result (``matched`` is False), the same as an unmatched query in a
+        batch.
+
+        Args:
+            data: The JSON payload.
+            query: For a single lookup, the query that was submitted. Single
+                payloads do not carry it, so pass it to have it on the
+                result. Ignored for batch payloads, which carry each query.
+            rate_limit: Rate limit state to attach, when known.
+        """
+        results = data.get("results")
+        first = results[0] if isinstance(results, list) and results else None
+
+        # Keyed batch: {"results": {"key": {"query": …, "response": {…}}}}
+        if isinstance(results, dict):
+            entries = [(key, entry) for key, entry in results.items()]
+        # Batch: {"results": [{"query": …, "response": {…}}]}
+        elif isinstance(first, dict) and "response" in first:
+            entries = [(None, entry) for entry in results]
+        else:
+            entries = None
+
+        if entries is not None:
+            parsed: List[GeocodingResult] = []
+            batch_warnings = parse_warnings(data)
+            for key, entry in entries:
+                entry_response = entry.get("response") or {}
+                matches = entry_response.get("results") or []
+                query_warnings = parse_warnings(entry_response)
+                batch_warnings.extend(
+                    w for w in query_warnings if w not in batch_warnings
+                )
+                # An unmatched query (e.g. an unparseable address) keeps its
+                # slot so results stay aligned with the submitted queries.
+                parsed.append(
+                    GeocodingResult.from_api(
+                        matches[0] if matches else None,
+                        query=entry.get("query", ""),
+                        key=key,
+                        warnings=query_warnings,
+                    )
+                )
+            return cls(
+                results=parsed,
+                raw=data,
+                rate_limit=rate_limit,
+                warnings=batch_warnings,
+            )
+
+        # Single lookup
+        if results:
+            parsed = [GeocodingResult.from_api(res, query=query) for res in results]
+        else:
+            parsed = [GeocodingResult.from_api(None, query=query)]
+        return cls(
+            results=parsed,
+            raw=data,
+            rate_limit=rate_limit,
+            warnings=parse_warnings(data),
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """
