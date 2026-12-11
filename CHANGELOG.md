@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-08
+
+### Added
+- `GeocodingResponse.from_api()` and `GeocodingResult.from_api()`, public constructors that rebuild typed results from a stored raw payload (the inverse of `.raw` / `.to_dict()`). Single, batch and keyed-batch payloads are accepted.
+- `GeocodioFields.from_api()`, which parses the `fields` object of a result.
+- `GeocodingResult.key`, the caller's key for a keyed batch request (`None` otherwise).
+
+### Changed
+- A single `geocode()` or `reverse()` lookup with no match now returns one result with `matched=False`, the same as an unmatched query in a batch. Previously `geocode()` raised `InvalidRequestError` for the API's "No matches found" response, and a lookup with an empty result list returned an empty `results` list. Code that checked `if not response.results` or caught `InvalidRequestError` to detect a no-match should check `response.results[0].matched` instead. Other 422 responses (an empty query, an unparseable coordinate) still raise.
+- Results of a single lookup now carry the submitted `query`.
+
+### Fixed
+- `AddressComponents`, `Timezone` and `GeocodioFields` (and so any result holding them) failed `pickle.dumps()` round-trips and `copy.deepcopy()` with a `RecursionError`. All models now pickle and deep-copy.
+- Keyed batch geocoding (`client.geocode({"id-1": "address", ...})`) did not work: a dict of strings was sent as a single structured address, and a dict of structured addresses was sent in a shape the API does not accept. Keyed batches are now sent as the API expects and the keyed response is parsed, with each result's key on `result.key`.
+
 ## [1.7.0] - 2026-12-01
 
 ### Changed
@@ -109,7 +124,8 @@ When ready to release:
 5. Push tags: `git push --tags`
 6. GitHub Actions will automatically publish to PyPI
 
-[Unreleased]: https://github.com/Geocodio/geocodio-library-python/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/Geocodio/geocodio-library-python/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.5.0...v1.6.0
 [1.3.0]: https://github.com/Geocodio/geocodio-library-python/compare/v1.2.0...v1.3.0

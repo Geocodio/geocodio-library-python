@@ -89,7 +89,34 @@ response = client.geocode({
     "MyId6": "15000 NE 24th Street, Redmond WA",
     "MyId7": "17015 Walnut Grove Drive, Morgan Hill CA"
 })
+
+for result in response.results:
+    print(result.key, result.formatted_address)  # "MyId1", "1109 N Highland St, ..."
 ```
+
+Keyed addresses can be strings or dicts of address components. A dict is read
+as a single structured address when every key is an address component name
+(`street`, `street2`, `city`, `county`, `state`, `state_province`,
+`postal_code`, `country`); any other dict is a keyed batch.
+
+### Addresses with no match
+
+A query the API finds no match for comes back as a result with `matched` set to
+`False` and no `location`. This is the same for single lookups and batches, so
+one check covers both:
+
+```python
+response = client.geocode("qwertyuiop asdfghjkl zxcvbnm")
+
+result = response.results[0]
+if not result.matched:
+    print(f"No match for {result.query}")
+```
+
+In a batch, an unmatched query keeps its place in `response.results`, so
+results stay aligned with the addresses you submitted. Invalid input, such as an
+empty query or an unparseable coordinate on a single lookup, still raises
+`InvalidRequestError`.
 
 ### Field appends
 
@@ -156,6 +183,35 @@ result.raw            # the JSON object for this result
 result.match_type     # "rooftop", "unit", "building_centroid" or None
 result.address_lines  # ["1109 N Highland St", "", "Arlington, VA 22201"]
 ```
+
+#### Rebuilding results from a stored response
+
+`from_api()` is the inverse of `to_dict()`. Use it to turn a payload you stored
+earlier back into the same typed objects the client returns:
+
+```python
+import json
+
+from geocodio.models import GeocodingResponse, GeocodingResult
+
+# Store the raw payload
+stored = json.dumps(client.geocode("1109 N Highland St, Arlington VA").to_dict())
+
+# Later: rebuild the response without another lookup
+response = GeocodingResponse.from_api(json.loads(stored))
+response.results[0].location.lat     # 38.886672
+response.results[0].fields           # appends are parsed as usual
+
+# A single stored result works the same way
+result = GeocodingResult.from_api(response.results[0].to_dict())
+```
+
+`GeocodingResponse.from_api()` accepts single, batch and keyed-batch payloads.
+A single-lookup payload does not include the query, so pass
+`query="1109 N Highland St, Arlington VA"` if you want it on the result.
+
+All result models can also be pickled and deep-copied, so they can be passed
+between processes or steps (for example in Dagster or `multiprocessing`) as is.
 
 ### Rate limits
 
