@@ -254,6 +254,7 @@ Warnings show up in a few places, depending on what raised them:
 | `response.results[i].warnings` | An individual result, e.g. an `ffiec` append skipped because the match is not street-level. For batch requests, this also includes the warnings attached to that query |
 | `list_response.warnings` | `create_list()`, `get_list()` and `get_lists()` |
 | `job.warnings` | `create_distance_matrix_job()`, `distance_matrix_job_status()` and `distance_matrix_jobs()` |
+| `response.warnings` | `distance()`, `distance_matrix()` and `get_distance_matrix_job_results()` |
 
 Warnings are also attached to error responses, where they are available on the
 exception:
@@ -705,22 +706,87 @@ client.delete_list(new_list.id)
 Error Handling
 --------------
 
+Every error response from the API raises a subclass of `GeocodioError`. The
+HTTP status decides which one:
+
+| Status | Exception |
+| -- | -- |
+| 400 | `BadRequestError` |
+| 401, 403 | `AuthenticationError` |
+| 422 | `InvalidRequestError` |
+| 429 | `RateLimitError` |
+| 500 and above | `GeocodioServerError` |
+| Any other error status, such as 402, 404 or 413 | `DefaultHTTPError` |
+
+The exception message is the API's readable text. When a response has none, such
+as the HTML page sent with a 429, the message names the status. The other details
+are on the exception:
+
 ```python
 from geocodio import Geocodio
-from geocodio.exceptions import AuthenticationError, InvalidRequestError
+from geocodio.exceptions import GeocodioError, RateLimitError
+
+client = Geocodio("YOUR_API_KEY")
 
 try:
-    client = Geocodio("INVALID_API_KEY")
-    response = client.geocode("1600 Pennsylvania Ave, Washington, DC")
-except AuthenticationError as e:
-    print(f"Authentication failed: {e}")
-
-try:
-    client = Geocodio("YOUR_API_KEY")
-    response = client.geocode("")  # Empty address
-except InvalidRequestError as e:
-    print(f"Invalid request: {e}")
+    response = client.geocode("1109 N Highland St, Arlington VA")
+except RateLimitError:
+    print("Too many requests. Wait before you try again.")
+except GeocodioError as e:
+    print(e)              # the readable message
+    print(e.status_code)  # 403
+    print(e.code)         # "credits_exhausted"
+    print(e.reference)    # link to the documentation for this error
+    print(e.resets_at)    # ISO 8601 string, when the block lifts on its own
+    print(e.action_url)   # dashboard page where you can resolve the error
 ```
+
+A field is `None` when the API did not send it. `code` is a plain string, so a
+code added to the API later reaches you unchanged. The
+[OpenAPI specification](https://api.geocod.io/openapi-spec.yml) lists the codes
+in its `ApiError` schema. A 429 response has no code.
+
+Check `code` to tell why a request was refused. For example,
+`free_tier_exhausted`, `credits_exhausted` and `usage_limit_reached` arrive as
+an `AuthenticationError` (403), or as a `DefaultHTTPError` (402) when you create
+a distance matrix job.
+
+For a `validation_failed` error, the messages for each field are in
+`e.detail.errors`:
+
+```python
+try:
+    response = client.create_distance_matrix_job(name="", origins=[], destinations=[])
+except GeocodioError as e:
+    for message in e.detail.errors or []:
+        print(message)  # "The name field is required."
+```
+
+A single lookup with no match returns a result with `matched=False` and does not
+raise. See [Addresses with no match](#addresses-with-no-match).
+
+### Remaining balance
+
+`client.balance` holds the balance values from the most recent response that
+sent any, including a response that raised:
+
+```python
+client.geocode("1109 N Highland St, Arlington VA")
+
+if client.balance:
+    client.balance.included_lookups_remaining  # int or None
+    client.balance.credits_remaining           # int or None
+    client.balance.usage_limit_remaining       # int or None
+    client.balance.usage_reset                 # ISO 8601 string or None
+```
+
+The API sends each value only when it applies to your team, and `client.balance`
+is `None` until a response sends at least one. A 403 for an exhausted balance
+sends none of them, so after that error `client.balance` still shows the values
+from an earlier response, which can be out of date.
+
+When your balance is running low, `response.warnings` includes a notice that
+starts with `free_tier_low:`, `credits_low:` or `usage_limit_low:`.
 
 Geocodio Enterprise
 -------------------
