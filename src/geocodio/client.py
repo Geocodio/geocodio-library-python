@@ -32,8 +32,11 @@ from geocodio.distance import (
 from geocodio.exceptions import (
     AuthenticationError,
     BadRequestError,
+    DefaultHTTPError,
+    GeocodioError,
     GeocodioServerError,
     InvalidRequestError,
+    RateLimitError,
 )
 
 # flake8: noqa: F401
@@ -78,23 +81,17 @@ class Geocodio:
     USER_AGENT = f"geocodio-library-python/{__version__}"
 
     @staticmethod
-    def get_status_exception_mappings() -> Dict[
-        int,
-        type[
-            BadRequestError
-            | InvalidRequestError
-            | AuthenticationError
-            | GeocodioServerError
-        ],
-    ]:
+    def get_status_exception_mappings() -> Dict[int, type[GeocodioError]]:
         """
         Returns a list of status code to exception mappings.
         This is used to map HTTP status codes to specific exceptions.
         """
         return {
             400: BadRequestError,
-            422: InvalidRequestError,
+            401: AuthenticationError,
             403: AuthenticationError,
+            422: InvalidRequestError,
+            429: RateLimitError,
             500: GeocodioServerError,
         }
 
@@ -451,14 +448,14 @@ class Geocodio:
         except ValueError:
             warnings = []
 
-        if resp.status_code in exception_mappings:
-            exception_class = exception_mappings[resp.status_code]
-            raise exception_class(resp.text, warnings=warnings)
-        else:
-            raise GeocodioServerError(
-                f"Unrecognized status code {resp.status_code}: {resp.text}",
-                warnings=warnings,
-            )
+        exception_class = exception_mappings.get(
+            resp.status_code,
+            GeocodioServerError if resp.status_code >= 500 else DefaultHTTPError,
+        )
+        message = resp.text
+        if resp.status_code not in exception_mappings:
+            message = f"Unrecognized status code {resp.status_code}: {resp.text}"
+        raise exception_class(message, warnings=warnings)
 
     def _parse_geocoding_response(
         self,

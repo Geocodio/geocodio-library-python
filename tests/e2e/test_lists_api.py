@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from geocodio import Geocodio
-from geocodio.exceptions import GeocodioServerError
+from geocodio.exceptions import DefaultHTTPError, GeocodioServerError
 from geocodio.models import ListProcessingState, ListResponse, PaginatedResponse
 
 logger = logging.getLogger(__name__)
@@ -176,7 +176,7 @@ def test_download_error_parsing_json(client, monkeypatch):
         return resp
 
     monkeypatch.setattr(client._http, "request", broken_json)
-    with pytest.raises(GeocodioServerError):
+    with pytest.raises(DefaultHTTPError):
         client.download(list_id=fake_list_id)
 
 

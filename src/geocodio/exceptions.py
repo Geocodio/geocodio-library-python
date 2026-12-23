@@ -73,6 +73,10 @@ class AuthenticationError(GeocodioError):
     """401/403 – missing or incorrect API key, or insufficient permissions."""
 
 
+class RateLimitError(GeocodioError):
+    """429 Too Many Requests."""
+
+
 class GeocodioServerError(GeocodioError):
     """5xx – Geocodio internal error."""
 
@@ -87,6 +91,7 @@ __all__ = [
     "BadRequestError",
     "InvalidRequestError",
     "AuthenticationError",
+    "RateLimitError",
     "GeocodioServerError",
     "DefaultHTTPError",
 ]
