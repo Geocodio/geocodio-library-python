@@ -889,6 +889,49 @@ class RateLimit:
         )
 
 
+@dataclass(slots=True, frozen=True)
+class Balance:
+    """
+    What is left to spend, as reported by the balance response headers.
+
+    The API sends each header only when it applies to the team, so a value it
+    did not send is None.
+
+    Attributes:
+        included_lookups_remaining: ``X-Included-Lookups-Remaining``.
+        credits_remaining: ``X-Credits-Remaining``.
+        usage_limit_remaining: ``X-Usage-Limit-Remaining``.
+        usage_reset: ``X-Usage-Reset``, an ISO 8601 string as sent.
+    """
+
+    included_lookups_remaining: Optional[int] = None
+    credits_remaining: Optional[int] = None
+    usage_limit_remaining: Optional[int] = None
+    usage_reset: Optional[str] = None
+
+    @classmethod
+    def from_headers(cls, headers: Any) -> Optional["Balance"]:
+        """
+        Build a Balance from response headers, or None when the response
+        carries no balance header.
+        """
+        raw = {key.lower(): value for key, value in headers.items()}
+
+        def as_int(name: str) -> Optional[int]:
+            try:
+                return int(raw[name])
+            except (KeyError, TypeError, ValueError):
+                return None
+
+        balance = cls(
+            included_lookups_remaining=as_int("x-included-lookups-remaining"),
+            credits_remaining=as_int("x-credits-remaining"),
+            usage_limit_remaining=as_int("x-usage-limit-remaining"),
+            usage_reset=raw.get("x-usage-reset"),
+        )
+        return None if balance == cls() else balance
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Distance API models
 # ──────────────────────────────────────────────────────────────────────────────
@@ -993,11 +1036,13 @@ class DistanceResponse:
         origin: The origin point with coordinates.
         mode: The distance calculation mode used ('straightline' or 'driving').
         destinations: List of destinations with calculated distances.
+        warnings: Non-fatal advisories from the API's ``_warnings`` key.
     """
 
     origin: DistanceOrigin
     mode: str
     destinations: List[DistanceDestination]
+    warnings: List[str] = field(default_factory=list)
 
     @classmethod
     def from_api(cls, data: Dict[str, Any]) -> "DistanceResponse":
@@ -1010,6 +1055,7 @@ class DistanceResponse:
             origin=origin,
             mode=data.get("mode", ""),
             destinations=destinations,
+            warnings=parse_warnings(data),
         )
 
 
@@ -1044,10 +1090,12 @@ class DistanceMatrixResponse:
     Attributes:
         mode: The distance calculation mode used ('straightline' or 'driving').
         results: List of results, one per origin.
+        warnings: Non-fatal advisories from the API's ``_warnings`` key.
     """
 
     mode: str
     results: List[DistanceMatrixResult]
+    warnings: List[str] = field(default_factory=list)
 
     @classmethod
     def from_api(cls, data: Dict[str, Any]) -> "DistanceMatrixResponse":
@@ -1058,6 +1106,7 @@ class DistanceMatrixResponse:
         return cls(
             mode=data.get("mode", ""),
             results=results,
+            warnings=parse_warnings(data),
         )
 
 

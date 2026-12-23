@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+### Changed
+- **BREAKING**: The exception message is now the API's readable text. It used to be the raw response body, and for some statuses it started with `Unrecognized status code NNN:`. Use `e.status_code` and `e.code` instead of parsing the message.
+
+  ```python
+  # 1.8.0
+  str(e)  # '{"error":"You are out of credits.","code":"credits_exhausted"}'
+
+  # 2.0.0
+  str(e)  # 'You are out of credits.'
+  e.code  # 'credits_exhausted'
+  ```
+
+- **BREAKING**: `GeocodioErrorDetail.code` is now `Optional[str]` and holds the API's error code.
+
+  ```python
+  # 1.8.0
+  e.detail.code  # typed Optional[int], always None
+
+  # 2.0.0
+  e.detail.code  # 'credits_exhausted'
+  ```
+
+- **BREAKING**: Some statuses raise a different class. In particular, a 429 is no longer a `GeocodioServerError`, so code that retries rate limits must catch `RateLimitError`.
+
+  | Status | 1.8.0 | 2.0.0 |
+  | -- | -- | -- |
+  | 401 | `GeocodioServerError` | `AuthenticationError` |
+  | 429 | `GeocodioServerError` | `RateLimitError` |
+  | Other unlisted 4xx, such as 402, 404 and 413 | `GeocodioServerError` | `DefaultHTTPError` |
+
+  ```python
+  # 1.8.0
+  except GeocodioServerError:  # caught 429 and 5xx
+      retry()
+
+  # 2.0.0
+  except (RateLimitError, GeocodioServerError):
+      retry()
+  ```
+
+### Added
+- `RateLimitError`, raised for a 429.
+- `GeocodioError.code`, `.status_code`, `.reference`, `.resets_at` and `.action_url` (also on `e.detail`). Each is `None` when the API did not send it.
+- `GeocodioErrorDetail.errors` now holds the field messages of a `validation_failed` error.
+- `DistanceResponse.warnings` and `DistanceMatrixResponse.warnings`, including the results of a distance matrix job.
+- `client.balance`, the most recent `X-Included-Lookups-Remaining`, `X-Credits-Remaining`, `X-Usage-Limit-Remaining` and `X-Usage-Reset` response headers.
+
+### Fixed
+- `download()` on a list that is still processing now raises with the API's message. It used to say it could not parse the error message.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added
