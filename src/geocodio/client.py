@@ -34,6 +34,7 @@ from geocodio.exceptions import (
     BadRequestError,
     DefaultHTTPError,
     GeocodioError,
+    GeocodioErrorDetail,
     GeocodioServerError,
     InvalidRequestError,
     RateLimitError,
@@ -43,6 +44,7 @@ from geocodio.exceptions import (
 from geocodio.models import (
     ACSSurveyData,
     AddressComponents,
+    Balance,
     CensusData,
     CongressionalDistrict,
     Demographics,
@@ -117,6 +119,7 @@ class Geocodio:
             base_url=f"https://{self.hostname}", verify=verify_ssl
         )
         self.rate_limit: Optional[RateLimit] = None
+        self.balance: Optional[Balance] = None
 
     # ──────────────────────────────────────────────────────────────────────────
     # Public methods
@@ -420,11 +423,14 @@ class Geocodio:
         logger.debug(f"Response headers: {resp.headers}")
         logger.debug(f"Response body: {resp.content}")
 
-        # Keep the most recent rate limit state available to callers, including
-        # for responses that raise below.
+        # Keep the most recent rate limit and balance state available to
+        # callers, including for responses that raise below.
         rate_limit = RateLimit.from_headers(resp.headers)
         if rate_limit is not None:
             self.rate_limit = rate_limit
+        balance = Balance.from_headers(resp.headers)
+        if balance is not None:
+            self.balance = balance
 
         # A single lookup with no match is an answer, not an error
         if no_match_ok and self._is_no_match(resp):
@@ -443,19 +449,54 @@ class Geocodio:
         # dump the type and content of the exception mappings for debugging
         logger.error(f"Error response: {resp.status_code} - {resp.text}")
 
-        try:
-            warnings = parse_warnings(resp.json())
-        except ValueError:
-            warnings = []
-
         exception_class = exception_mappings.get(
             resp.status_code,
             GeocodioServerError if resp.status_code >= 500 else DefaultHTTPError,
         )
-        message = resp.text
-        if resp.status_code not in exception_mappings:
-            message = f"Unrecognized status code {resp.status_code}: {resp.text}"
-        raise exception_class(message, warnings=warnings)
+        raise exception_class(self._parse_error_detail(resp))
+
+    @staticmethod
+    def _parse_error_detail(resp: httpx.Response) -> GeocodioErrorDetail:
+        """
+        Read an error response.
+
+        The readable text is ``error``, except for a validation failure, where
+        ``error`` maps fields to messages and the text is in ``message``. A
+        body can also be something other than JSON, such as an HTML page.
+        """
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            body = {}
+
+        error = body.get("error")
+        errors = None
+        if isinstance(error, dict):
+            errors = [
+                str(message)
+                for messages in error.values()
+                for message in (messages if isinstance(messages, list) else [messages])
+            ]
+            error = body.get("message")
+        elif not error:
+            error = body.get("message")
+
+        if not isinstance(error, str) or not error:
+            status = f"{resp.status_code} {resp.reason_phrase}".strip()
+            error = f"The API returned HTTP {status}"
+
+        return GeocodioErrorDetail(
+            message=error,
+            code=body.get("code"),
+            errors=errors,
+            warnings=parse_warnings(body),
+            status_code=resp.status_code,
+            reference=body.get("reference"),
+            resets_at=body.get("resets_at"),
+            action_url=body.get("action_url"),
+        )
 
     def _parse_geocoding_response(
         self,
@@ -663,9 +704,7 @@ class Geocodio:
             try:
                 error = response.json()
                 logger.error(f"Error downloading list {list_id}: {error}")
-                raise GeocodioServerError(
-                    error.get("message", "Failed to download list.")
-                )
+                message = error.get("message", "Failed to download list.")
             except Exception as e:
                 logger.error(
                     f"Failed to parse error message from response: {response.text}",
@@ -674,6 +713,7 @@ class Geocodio:
                 raise GeocodioServerError(
                     "Failed to download list and could not parse error message."
                 ) from e
+            raise GeocodioServerError(message, warnings=parse_warnings(error))
         else:
             if filename:
                 # If a filename is provided, save the response content to a file of that name=

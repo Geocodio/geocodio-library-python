@@ -20,9 +20,13 @@ class GeocodioErrorDetail:
     """
 
     message: str
-    code: Optional[int] = None  # e.g. HTTP status or internal
+    code: Optional[str] = None  # the API's error code, e.g. "credits_exhausted"
     errors: Optional[List[str]] = None  # field‑specific validation messages
     warnings: List[str] = field(default_factory=list)  # from ``_warnings``
+    status_code: Optional[int] = None  # HTTP status
+    reference: Optional[str] = None  # documentation URL
+    resets_at: Optional[str] = None  # ISO 8601, when the block lifts
+    action_url: Optional[str] = None  # dashboard page that resolves the error
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -56,6 +60,27 @@ class GeocodioError(Exception):
         request that failed for an unrelated reason.
         """
         return self.detail.warnings
+
+    @property
+    def code(self) -> Optional[str]:
+        """The API's error code, passed through as sent."""
+        return self.detail.code
+
+    @property
+    def status_code(self) -> Optional[int]:
+        return self.detail.status_code
+
+    @property
+    def reference(self) -> Optional[str]:
+        return self.detail.reference
+
+    @property
+    def resets_at(self) -> Optional[str]:
+        return self.detail.resets_at
+
+    @property
+    def action_url(self) -> Optional[str]:
+        return self.detail.action_url
 
     def __str__(self) -> str:  # prettier default printing
         return self.detail.message

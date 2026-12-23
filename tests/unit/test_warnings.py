@@ -321,6 +321,51 @@ def test_distance_matrix_jobs_warnings(client, httpx_mock):
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Distance responses
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def test_distance_warnings(client, httpx_mock):
+    httpx_mock.add_response(json={"destinations": [], "_warnings": [VERSION_WARNING]})
+
+    response = client.distance("38.8,-77.0", ["38.9,-77.0"])
+
+    assert response.warnings == [VERSION_WARNING]
+
+
+def test_distance_matrix_warnings(client, httpx_mock):
+    httpx_mock.add_response(json={"results": [], "_warnings": [VERSION_WARNING]})
+
+    response = client.distance_matrix(["38.8,-77.0"], ["38.9,-77.0"])
+
+    assert response.warnings == [VERSION_WARNING]
+
+
+def test_distance_matrix_job_results_warnings(client, httpx_mock):
+    httpx_mock.add_response(json={"results": [], "_warnings": [VERSION_WARNING]})
+
+    response = client.get_distance_matrix_job_results(123)
+
+    assert response.warnings == [VERSION_WARNING]
+
+
+def test_download_list_still_processing_keeps_message(client, httpx_mock):
+    httpx_mock.add_response(
+        json={
+            "success": False,
+            "message": "List is still processing",
+            "_warnings": [VERSION_WARNING],
+        }
+    )
+
+    with pytest.raises(GeocodioError) as exc_info:
+        client.download("42")
+
+    assert str(exc_info.value) == "List is still processing"
+    assert exc_info.value.warnings == [VERSION_WARNING]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Error responses
 # ──────────────────────────────────────────────────────────────────────────────
 

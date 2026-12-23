@@ -11,10 +11,10 @@ from geocodio.exceptions import (
 
 def test_error_detail_with_code_and_errors():
     detail = GeocodioErrorDetail(
-        message="Invalid input", code=422, errors=["Field 'address' is required"]
+        message="Invalid input", code="validation_failed", errors=["Field 'address' is required"]
     )
     assert detail.message == "Invalid input"
-    assert detail.code == 422
+    assert detail.code == "validation_failed"
     assert detail.errors == ["Field 'address' is required"]
 
 
@@ -28,11 +28,11 @@ def test_error_with_string_detail():
 
 def test_error_with_error_detail():
     detail = GeocodioErrorDetail(
-        message="Complex error", code=500, errors=["Database error", "Network timeout"]
+        message="Complex error", code="server_error", errors=["Database error", "Network timeout"]
     )
     error = GeocodioError(detail)
     assert str(error) == "Complex error"
-    assert error.detail.code == 500
+    assert error.code == "server_error"
     assert error.detail.errors == ["Database error", "Network timeout"]
 
 
